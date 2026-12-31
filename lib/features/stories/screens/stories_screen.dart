@@ -803,26 +803,14 @@ class _StoriesScreenState extends State<StoriesScreen> {
                       style: const TextStyle(fontSize: 12, color: Colors.white60),
                     ),
                     const SizedBox(height: 14),
-                    if (voices.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Center(
-                          child: Text(
-                            _lang == 'hi' ? 'सिस्टम डिफ़ॉल्ट आवाज़ सक्रिय है' : 'System default voice is active',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: voices.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (context, idx) {
-                            final v = voices[idx];
-                            final isSel = currentActive != null && currentActive['name'] == v['name'];
-                            final label = TtsService.friendlyVoiceName(v);
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: voices.length + 1,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (context, idx) {
+                          if (idx == 0) {
+                            final isSel = currentActive == null;
                             return Container(
                               decoration: BoxDecoration(
                                 color: isSel ? const Color(0xFF7B3F00).withAlpha(120) : Colors.white.withAlpha(12),
@@ -835,17 +823,15 @@ class _StoriesScreenState extends State<StoriesScreen> {
                               child: ListTile(
                                 dense: true,
                                 title: Text(
-                                  label,
+                                  _lang == 'hi' ? 'सिस्टम डिफ़ॉल्ट आवाज़ ⭐' : 'System Default Voice ⭐',
                                   style: TextStyle(
                                     fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
                                     color: Colors.white,
                                   ),
                                 ),
                                 subtitle: Text(
-                                  v['name'] ?? '',
+                                  _lang == 'hi' ? 'विश्वसनीय और स्पष्ट' : 'Reliable & standard device voice',
                                   style: const TextStyle(fontSize: 10, color: Colors.white54),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -854,7 +840,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
                                       icon: const Icon(Icons.volume_up, color: Colors.white70, size: 20),
                                       tooltip: 'Preview',
                                       onPressed: () async {
-                                        await _tts.setVoice(_lang, v);
+                                        await _tts.setVoice(_lang, null);
                                         await _tts.speak(
                                           _lang == 'hi' ? 'नमस्ते! कहानी शुरू करें?' : 'Hello! Ready for a story?',
                                           lang: _lang,
@@ -866,7 +852,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
                                   ],
                                 ),
                                 onTap: () async {
-                                  await _tts.setVoice(_lang, v);
+                                  await _tts.setVoice(_lang, null);
                                   setModalState(() {});
                                   if (mounted) setState(() {});
                                   if (_playing) {
@@ -876,9 +862,67 @@ class _StoriesScreenState extends State<StoriesScreen> {
                                 },
                               ),
                             );
-                          },
-                        ),
+                          }
+
+                          final v = voices[idx - 1];
+                          final isSel = currentActive != null && currentActive['name'] == v['name'];
+                          final label = TtsService.friendlyVoiceName(v);
+                          return Container(
+                            decoration: BoxDecoration(
+                              color: isSel ? const Color(0xFF7B3F00).withAlpha(120) : Colors.white.withAlpha(12),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSel ? const Color(0xFFc4855a) : Colors.white.withAlpha(25),
+                                width: isSel ? 1.5 : 1.0,
+                              ),
+                            ),
+                            child: ListTile(
+                              dense: true,
+                              title: Text(
+                                label,
+                                style: TextStyle(
+                                  fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              subtitle: Text(
+                                v['name'] ?? '',
+                                style: const TextStyle(fontSize: 10, color: Colors.white54),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.volume_up, color: Colors.white70, size: 20),
+                                    tooltip: 'Preview',
+                                    onPressed: () async {
+                                      await _tts.setVoice(_lang, v);
+                                      await _tts.speak(
+                                        _lang == 'hi' ? 'नमस्ते! कहानी शुरू करें?' : 'Hello! Ready for a story?',
+                                        lang: _lang,
+                                      );
+                                    },
+                                  ),
+                                  if (isSel)
+                                    const Icon(Icons.check_circle, color: Color(0xFFc4855a), size: 20),
+                                ],
+                              ),
+                              onTap: () async {
+                                await _tts.setVoice(_lang, v);
+                                setModalState(() {});
+                                if (mounted) setState(() {});
+                                if (_playing) {
+                                  _stopSpeech();
+                                  _startSpeech();
+                                }
+                              },
+                            ),
+                          );
+                        },
                       ),
+                    ),
                   ],
                 ),
               ),

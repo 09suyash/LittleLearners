@@ -74,8 +74,17 @@ class TtsService with WidgetsBindingObserver {
       await _tts.setVolume(1.0);
       await _tts.setPitch(1.0);
       await _tts.setSpeechRate(0.36);
-      // Internal completion handler — keeps the queue moving.
+      _tts.setStartHandler(() {
+        _isSpeaking = true;
+      });
       _tts.setCompletionHandler(() {
+        _isSpeaking = false;
+      });
+      _tts.setErrorHandler((dynamic msg) {
+        debugPrint('TtsService error: $msg');
+        _isSpeaking = false;
+      });
+      _tts.setCancelHandler(() {
         _isSpeaking = false;
       });
       await _loadVoices();
@@ -98,7 +107,12 @@ class TtsService with WidgetsBindingObserver {
             );
           }
           return <String, String>{};
-        }).where((m) => m.isNotEmpty && m.containsKey('name') && m.containsKey('locale')).toList();
+        }).where((m) =>
+            m.isNotEmpty &&
+            m.containsKey('name') &&
+            m.containsKey('locale') &&
+            m['network_required'] != '1' &&
+            !m['name']!.toLowerCase().contains('network')).toList();
       }
     } catch (e) {
       debugPrint('TtsService._loadVoices error: $e');
@@ -119,50 +133,8 @@ class TtsService with WidgetsBindingObserver {
             _selectedVoices[lang] = match;
           }
         }
-        _selectedVoices.putIfAbsent(lang, () => _selectBestVoice(lang) ?? {});
       }
     } catch (_) {}
-  }
-
-  Map<String, String>? _selectBestVoice(String lang) {
-    final targetPrefix = (lang == 'hi') ? 'hi' : 'en';
-    final matches = _availableVoices.where((v) {
-      final loc = (v['locale'] ?? '').toLowerCase().replaceAll('_', '-');
-      return loc.startsWith(targetPrefix);
-    }).toList();
-
-    if (matches.isEmpty) return null;
-
-    matches.sort((a, b) {
-      int score(Map<String, String> v) {
-        int s = 0;
-        final q = (v['quality'] ?? '').toLowerCase();
-        if (q == 'very high') {
-          s += 60;
-        } else if (q == 'high') {
-          s += 40;
-        } else if (q == 'normal') {
-          s += 15;
-        }
-
-        final name = (v['name'] ?? '').toLowerCase();
-        if (name.contains('neural') || name.contains('wavenet') || name.contains('network')) {
-          s += 35;
-        }
-        if (name.contains('sfg') || name.contains('iom') || name.contains('iol') || name.contains('hie')) {
-          s += 25;
-        }
-        if (name.contains('female')) s += 15;
-
-        if (name.contains('pico') || name.contains('synthetic') || q == 'low' || q == 'very low') {
-          s -= 50;
-        }
-        return s;
-      }
-      return score(b).compareTo(score(a));
-    });
-
-    return matches.first;
   }
 
   List<Map<String, String>> getAvailableVoices({String? lang}) {
@@ -175,27 +147,27 @@ class TtsService with WidgetsBindingObserver {
   }
 
   Map<String, String>? getActiveVoice(String lang) {
-    return _selectedVoices[lang] ?? _selectBestVoice(lang);
+    return _selectedVoices[lang];
   }
 
   String? getActiveVoiceName(String lang) {
-    final v = getActiveVoice(lang);
-    if (v == null || v.isEmpty) return null;
+    final v = _selectedVoices[lang];
+    if (v == null || v.isEmpty) {
+      return lang == 'hi' ? 'हिंदी (सिस्टम)' : 'Default Voice';
+    }
     return friendlyVoiceName(v);
   }
 
   static String friendlyVoiceName(Map<String, String> voice) {
     final name = voice['name'] ?? '';
     final quality = (voice['quality'] ?? '').toLowerCase();
-    final isNetwork = voice['network_required'] == '1';
 
     String label = name;
     if (name.contains('-x-')) {
       final parts = name.split('-x-');
       if (parts.length > 1) {
         final id = parts[1].replaceAll(RegExp(r'-(local|network)'), '').toUpperCase();
-        final type = name.contains('network') || isNetwork ? 'Neural' : 'Natural';
-        label = 'Google $type ($id)';
+        label = 'Google Voice ($id)';
       }
     } else if (name.length > 20) {
       label = name.substring(0, 20);
@@ -207,10 +179,18 @@ class TtsService with WidgetsBindingObserver {
     return label;
   }
 
-  Future<void> setVoice(String lang, Map<String, String> voice) async {
+  Future<void> setVoice(String lang, Map<String, String>? voice) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (voice == null || voice.isEmpty) {
+      _selectedVoices.remove(lang);
+      try {
+        await prefs.remove('tts_voice_$lang');
+        await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
+      } catch (_) {}
+      return;
+    }
     _selectedVoices[lang] = voice;
     try {
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString('tts_voice_$lang', voice['name'] ?? '');
     } catch (_) {}
 
@@ -225,16 +205,18 @@ class TtsService with WidgetsBindingObserver {
   }
 
   Future<void> _applyBestVoice(String lang) async {
-    final voice = _selectedVoices[lang] ?? _selectBestVoice(lang);
+    await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
+    final voice = _selectedVoices[lang];
     if (voice != null && voice.isNotEmpty && voice['name'] != null && voice['locale'] != null) {
       try {
         await _tts.setVoice({
           'name': voice['name']!,
           'locale': voice['locale']!,
         });
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('TtsService.setVoice error: $e');
+      }
     }
-    await _tts.setLanguage(lang == 'hi' ? 'hi-IN' : 'en-US');
   }
 
   // General-purpose single-utterance speak (all non-story screens).
@@ -367,6 +349,7 @@ class TtsService with WidgetsBindingObserver {
         return;
       }
 
+      await _tts.setVolume(1.0);
       await _tts.setSpeechRate(request.rate);
       if (request.sessionToken != _sessionToken) {
         _isSpeaking = false;
@@ -385,7 +368,7 @@ class TtsService with WidgetsBindingObserver {
 
       await Future.delayed(const Duration(milliseconds: 100));
       int attempts = 0;
-      while (_isSpeaking && attempts < 120 && request.sessionToken == _sessionToken) {
+      while (_isSpeaking && attempts < 1200 && request.sessionToken == _sessionToken) {
         await Future.delayed(const Duration(milliseconds: 50));
         attempts++;
       }
@@ -423,13 +406,6 @@ class TtsService with WidgetsBindingObserver {
     _isSpeaking = false;
     try {
       await _tts.stop();
-      // Catch any in-flight utterance that Android's async synthesis was preparing
-      Future.delayed(const Duration(milliseconds: 80), () {
-        _tts.stop();
-      });
-      Future.delayed(const Duration(milliseconds: 200), () {
-        _tts.stop();
-      });
     } catch (_) {
       _isSpeaking = false;
     }
